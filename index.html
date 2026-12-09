@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>你好，我是 XXX</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; line-height:1.7; color:#222; background:#f7f8fa; }
+  .wrap { max-width:720px; margin:0 auto; padding:48px 20px; }
+  .card { background:#fff; border-radius:14px; padding:36px 32px; box-shadow:0 2px 12px rgba(0,0,0,.06); margin-bottom:20px; }
+  h1 { font-size:28px; margin-bottom:8px; }
+  .sub { color:#888; font-size:15px; margin-bottom:20px; }
+  h2 { font-size:19px; margin:26px 0 10px; border-left:4px #4f8cff solid; padding-left:10px; }
+  p { font-size:15px; color:#333; margin-bottom:10px; }
+  ul { padding-left:20px; }
+  li { margin-bottom:6px; font-size:15px; }
+  a { color:#4f8cff; text-decoration:none; }
+  a:hover { text-decoration:underline; }
+  .avatar { width:96px; height:96px; border-radius:50%; object-fit:cover; margin-bottom:16px; }
+  .foot { text-align:center; color:#aaa; font-size:13px; padding:20px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <!-- 把 avatar.jpg 换成你自己的头像图片，或者删掉这行 -->
+    <img src="avatar.jpg" alt="头像" class="avatar" onerror="this.style.display='none'">
+    <h1>你好，我是 XXX</h1>
+    <div class="sub">一句话介绍自己，比如：产品经理 / 设计师 / 应届生求职中</div>
+    <p>这里写一段自我介绍：你是谁、做什么、擅长什么、想找什么样的机会。两三句话就够。</p>
+  </div>
+
+  <div class="card">
+    <h2>经历</h2>
+    <ul>
+      <li><b>2023–至今</b> · 某公司 / 某学校 · 职位或专业</li>
+      <li><b>2019–2023</b> · 某大学 · 专业</li>
+    </ul>
+    <h2>我能做什么</h2>
+    <ul>
+      <li>技能 1</li>
+      <li>技能 2</li>
+      <li>技能 3</li>
+    </ul>
+    <h2>找到我</h2>
+    <ul>
+      <li>邮箱：<a href="mailto:you@example.com">you@example.com</a></li>
+      <li>微信：your_wechat</li>
+      <li>GitHub / 博客 / 作品集：<a href="#">链接</a></li>
+    </ul>
+  </div>
+
+  <div class="foot">© 2026 XXX · 用 ❤ 手搓</div>
+</div>
+</body>
+</html>
