@@ -3,55 +3,112 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>你好，我是 小猫猫狗狗</title>
+<title>王高杰 · 个人主页</title>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; }
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; line-height:1.7; color:#222; background:#f7f8fa; }
-  .wrap { max-width:720px; margin:0 auto; padding:48px 20px; }
+  .wrap { max-width:760px; margin:0 auto; padding:48px 20px; }
   .card { background:#fff; border-radius:14px; padding:36px 32px; box-shadow:0 2px 12px rgba(0,0,0,.06); margin-bottom:20px; }
   h1 { font-size:28px; margin-bottom:8px; }
-  .sub { color:#888; font-size:15px; margin-bottom:20px; }
+  .sub { color:#888; font-size:15px; margin-bottom:14px; }
+  .tags { margin-top:6px; }
+  .tag { display:inline-block; font-size:12px; color:#4f8cff; background:#eef4ff; border-radius:20px; padding:3px 10px; margin:4px 6px 0 0; }
   h2 { font-size:19px; margin:26px 0 10px; border-left:4px #4f8cff solid; padding-left:10px; }
+  h2:first-child { margin-top:0; }
   p { font-size:15px; color:#333; margin-bottom:10px; }
   ul { padding-left:20px; }
   li { margin-bottom:6px; font-size:15px; }
+  .item { margin-bottom:14px; }
+  .item .t { font-weight:600; font-size:15px; }
+  .item .m { color:#999; font-size:13px; }
+  .item .d { font-size:14px; color:#444; margin-top:2px; }
   a { color:#4f8cff; text-decoration:none; }
   a:hover { text-decoration:underline; }
   .avatar { width:96px; height:96px; border-radius:50%; object-fit:cover; margin-bottom:16px; }
   .foot { text-align:center; color:#aaa; font-size:13px; padding:20px 0; }
+  .pub { font-size:14px; color:#333; }
+  .pub .s { color:#888; font-size:13px; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="card">
-    <!-- 把 avatar.jpg 换成你自己的头像图片，或者删掉这行 -->
     <img src="pic.jpg" alt="头像" class="avatar" onerror="this.style.display='none'">
-    <h1>你好，我是 小猫猫</h1>
-    <div class="sub">一句话介绍自己：长跑爱好者 / 理工科 / 2026毕业</div>
-    <p>这里写一段自我介绍：我是打工猫，我手游只玩同花顺。</p>
+    <h1>你好，我是 王高杰</h1>
+    <div class="sub">北京理工大学 · 飞行器总体设计硕士（2026届）｜中共党员 · 湖北武汉</div>
+    <p>研究方向为飞行器制导与控制、飞行器鲁棒性评估。情绪稳定、抗压能力强，工作认真负责，擅长沟通与团队协作。</p>
+    <div class="tags">
+      <span class="tag">制导与控制</span>
+      <span class="tag">鲁棒性评估</span>
+      <span class="tag">MATLAB/Simulink</span>
+      <span class="tag">长跑爱好者</span>
+    </div>
   </div>
 
   <div class="card">
-    <h2>经历</h2>
+    <h2>教育背景</h2>
+    <div class="item">
+      <div class="t">北京理工大学 · 硕士 飞行器总体设计</div>
+      <div class="m">2023.09 – 2026.06｜徐特立英才班体系</div>
+      <div class="d">主修：飞行力学、经典控制理论、现代控制原理、数值分析。硕士毕设：滚转弹时间最优制导律与控制稳定性研究。</div>
+    </div>
+    <div class="item">
+      <div class="t">北京理工大学 · 本科 飞行器设计与工程（徐特立英才班）</div>
+      <div class="m">2018.09 – 2023.06</div>
+      <div class="d">主修：卫星总体设计、航天器轨道姿态动力学与控制、航天器自主导航与控制。本科毕设：寿命末期航天器的增阻离轨装置动力学建模与分析（导师：张景瑞教授）。</div>
+    </div>
+
+    <h2>项目经历</h2>
+    <div class="item">
+      <div class="t">XXX飞行器高原适应性提升需求分析及技术研究（国家级项目）</div>
+      <div class="m">学生第一负责人</div>
+      <div class="d">基于 MATLAB/Simulink 设计自旋体制控制耦合求解与一体化解耦方法，提出耦合系统稳定裕度评价方法，实现解耦控制、仿真与分析，为精确打击广域适应性提供理论与技术支撑。</div>
+    </div>
+    <div class="item">
+      <div class="t">反对称耦合系统鲁棒性度量（国家自然科学基金）</div>
+      <div class="m">学生第一负责人</div>
+      <div class="d">研究反对称耦合结构系统，实现对角矩阵控制解耦，以稳定裕度和纯延迟时间作为指标进行鲁棒性评估。</div>
+    </div>
+
+    <h2>比赛与荣誉</h2>
     <ul>
-      <li><b>2023–至今</b> · 狗狗大学 挖掘机专业</li>
-      <li><b>2019–2023</b> · 狗狗小学 土木专业</li>
+      <li>第二十二届“世纪杯”学生课外学术科技作品竞赛 三等奖（团队第一负责人、队长）</li>
+      <li>北京理工大学优秀毕业生（2026）</li>
+      <li>北京理工大学研究生学业二等奖学金</li>
+      <li>首都高校永定河马拉松接力赛 亚军 / 首都高校秋季运动会</li>
+      <li>2025 中国商飞北研中心第八届科创周 志愿者</li>
     </ul>
+
+    <h2>科研成果</h2>
+    <div class="pub">
+      <p>· 考虑滞后与机动受限的激光驾束时间最优制导律[J/OL]. 弹箭与制导学报, 2026, 1-11.（核心期刊，一作）</p>
+      <p class="s">· 一种针对反对称耦合系统的鲁棒性评估方法；专利申请号 202510202679.0；2025-07-08 进入实质审查（导师一作，本人二作）</p>
+    </div>
+
     <h2>我能做什么</h2>
     <ul>
-      <li>技能 1：我会哄狗</li>
-      <li>技能 2：捏脚狗狗会发出舒服的声音</li>
-      <li>技能 3：学习速度贼快</li>
+      <li><b>建模仿真：</b>CAD、SolidWorks、MATLAB/Simulink、Ansys、Syslab、MWorks</li>
+      <li><b>后处理：</b>Visio、Origin</li>
+      <li><b>编程语言：</b>C、C++、Python</li>
+      <li><b>证书：</b>CET-4 / CET-6、AWS-Certified AI Practitioner、红十字会急救证</li>
     </ul>
+
+    <h2>校园经历</h2>
+    <ul>
+      <li>北京理工大学第十七届研代会代表</li>
+      <li>宇航学院学生会学术实践部副部长</li>
+      <li>北理青藤田径社 创始人之一</li>
+    </ul>
+
     <h2>找到我</h2>
     <ul>
-      <li>邮箱：<a href="mailto:you@example.com">maomaomaowa@163.com</a></li>
-      <li>微信：balbalababala</li>
-      <li>GitHub / 博客 / 作品集：<a href="#">链接</a></li>
+      <li>邮箱：<a href="mailto:Gabriel2026@163.com">Gabriel2026@163.com</a></li>
+      <li>电话：17812006162</li>
+      <li>微信：同手机号</li>
     </ul>
   </div>
 
-  <div class="foot">© 2026 XXX · 用 ❤ 手搓</div>
+  <div class="foot">© 2026 · 王高杰 · 用 ❤ 手搓的个人主页</div>
 </div>
 </body>
 </html>
