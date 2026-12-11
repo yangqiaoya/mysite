@@ -222,7 +222,7 @@ async function handle(context) {
       return json({ ok: true });
     }
 
-    // GET —— 返回主人的资料 + 祝福列表（支持按年月过滤）
+    // GET —— 返回主人的资料 + 我的祝福列表（隔离：每人只看到自己写给主人的）
     if (req.method === 'GET') {
       const y = parseInt(url.searchParams.get('year') || '0', 10);
       const m = parseInt(url.searchParams.get('month') || '0', 10);
@@ -230,10 +230,26 @@ async function handle(context) {
         ? `${y}-${String(m).padStart(2,'0')}%`
         : null;
 
-      const sql = pre
-        ? 'select id,date,text,from_id,from_name,wish_type from wishes where to_id=? and date like ? order by date'
-        : 'select id,date,text,from_id,from_name,wish_type from wishes where to_id=? order by date';
-      const params = pre ? [u.id, pre] : [u.id];
+      // 隔离：只查"我"写给主人的祝福
+      let sql, params;
+      if (user) {
+        // 登录用户按 from_id 查
+        sql = pre
+          ? 'select id,date,text,from_id,from_name,wish_type from wishes where to_id=? and from_id=? and date like ? order by date'
+          : 'select id,date,text,from_id,from_name,wish_type from wishes where to_id=? and from_id=? order by date';
+        params = pre ? [u.id, user.id, pre] : [u.id, user.id];
+      } else {
+        // 访客按 from_name 查（前端从 searchParams 传 visitorName）
+        const visitorName = (url.searchParams.get('visitorName') || '').trim();
+        if (!visitorName) {
+          return json({ owner: u.nickname || u.username, username: u.username, list: [] });
+        }
+        sql = pre
+          ? 'select id,date,text,from_id,from_name,wish_type from wishes where to_id=? and from_name=? and date like ? order by date'
+          : 'select id,date,text,from_id,from_name,wish_type from wishes where to_id=? and from_name=? order by date';
+        params = pre ? [u.id, visitorName, pre] : [u.id, visitorName];
+      }
+
       const r = await env.DB.prepare(sql).bind(...params).all();
 
       const names = {};

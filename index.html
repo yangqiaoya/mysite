@@ -65,6 +65,8 @@
   .day.today{border-color:var(--gold)}
   .day .n{font-size:12px;color:var(--sub)}
   .day.has .n{color:var(--gold);font-weight:700}
+  .day.recv{border:1.5px solid var(--pink);background:linear-gradient(135deg, rgba(255,182,193,.18), transparent)}
+  .day.recv .n{color:var(--pink);font-weight:700}
   .day .dot{position:absolute;top:5px;right:5px;width:6px;height:6px;
        border-radius:50%;background:var(--pink)}
   .day .prev{font-size:10px;color:var(--txt);margin-top:auto;line-height:1.3;
@@ -161,7 +163,7 @@
       <div class="grid" id="wdRow"></div>
       <div class="grid" id="calGrid"></div>
       <div class="legend">
-        <span>🩷 有祝福</span><span>🟡 今天</span><span>点任意日期即可写祝福</span>
+        <span>🩷 收到祝福</span><span>🟡 我写的</span><span>⭕ 今天</span><span>点任意日期写祝福</span>
       </div>
     </div>
 
@@ -345,11 +347,19 @@ const MockAPI = {
       friends: friends,
     };
   },
-  async publicWishes(token, year, month){
+  async publicWishes(token, year, month, visitorName){
     await delay();
     const owner = DB.users.find(u => u.username === token) || DB.users.find(u => String(u.id) === token);
     if(!owner) return null;
+    const me = me0();
     let rows = DB.wishes.filter(w => w.toId===owner.id);
+    // 隔离：只返回"我"写的
+    if(me){
+      rows = rows.filter(w => w.fromId===me.id);
+    }else{
+      const vn = (visitorName||'').trim();
+      rows = rows.filter(w => !w.fromId && w.fromName===vn);
+    }
     if(year && month){
       const pre = year + '-' + String(month).padStart(2,'0');
       rows = rows.filter(w => w.date.startsWith(pre));
@@ -444,9 +454,11 @@ const RealAPI = {
     const data = await safeJson(r);
     return { mine: (data && data.mine) || {}, friends: (data && data.friends) || [] };
   },
-  async publicWishes(token, year, month){
-    const url = API_BASE+'/public/'+encodeURIComponent(token)
-      + (year && month ? '?year='+year+'&month='+month : '');
+  async publicWishes(token, year, month, visitorName){
+    const qs = new URLSearchParams();
+    if(year && month){ qs.set('year', year); qs.set('month', month); }
+    if(visitorName){ qs.set('visitorName', visitorName); }
+    const url = API_BASE + '/public/' + encodeURIComponent(token) + (qs.toString() ? '?'+qs.toString() : '');
     const r = await fetch(url, { credentials:'include', headers: authHeaders() });
     const data = await safeJson(r);
     if(!data || (!data.list && !data.owner)) return null;
@@ -604,13 +616,30 @@ async function renderCalendar(){
   for(let i=0;i<first;i++) html += '<div class="day blank"></div>';
   for(let d=1; d<=days; d++){
     const ds = y+'-'+pad(m+1)+'-'+pad(d);
-    const has = data.mine && data.mine[ds];
-    const fn  = fmap[ds] && fmap[ds].length;
-    html += `<div class="day ${has?'has':''} ${ds===today?'today':''}" data-date="${ds}">
+    const hasMine = !!data.mine && !!data.mine[ds];
+    const recvList = fmap[ds] || [];
+    const hasRecv = recvList.length > 0;
+    const cls = [
+      hasMine ? 'has' : '',
+      hasRecv ? 'recv' : '',
+      ds===today ? 'today' : '',
+    ].filter(Boolean).join(' ');
+
+    let inner = '';
+    if(hasMine) inner += `<span class="prev">${esc(data.mine[ds])}</span>`;
+    if(hasRecv){
+      const names = recvList.slice(0, 3).map(f=>esc(f.ownerName)).join('、');
+      const more = recvList.length > 3 ? ` 等${recvList.length}人` : '';
+      inner += `<span class="prev" style="color:var(--pink)">💝 ${names}${more}</span>`;
+    }
+    if(!hasMine && !hasRecv){
+      inner = `<span class="prev" style="color:var(--sub)">点击写祝福</span>`;
+    }
+
+    html += `<div class="day ${cls}" data-date="${ds}">
       <span class="n">${d}</span>
-      ${has || fn ? '<span class="dot"></span>' : ''}
-      ${has ? `<span class="prev">${esc(has)}</span>` : ''}
-      ${!has && fn ? `<span class="prev" style="color:var(--pink)">${esc(fmap[ds][0].ownerName)} 写了祝福</span>` : ''}
+      ${hasMine || hasRecv ? '<span class="dot"></span>' : ''}
+      ${inner}
     </div>`;
   }
   $('calGrid').innerHTML = html;
@@ -663,19 +692,11 @@ async function openModal(date, publicMode){
   let text = '';
   if(modalPublic){
     try{
-      const all = await API.publicWishes(publicToken);
+      const vName = !me ? LS.get(VISITOR_KEY, '') : '';
+      const all = await API.publicWishes(publicToken, publicCur.getFullYear(), publicCur.getMonth()+1, vName);
       if(all){
-        // 如果登录了，找自己写的；访客找同昵称写的
-        if(me){
-          const hit = (all.list||[]).find(w => w.fromId === me.id && w.date === date);
-          if(hit) text = hit.text;
-        }else{
-          const vName = LS.get(VISITOR_KEY, '');
-          if(vName){
-            const hit = (all.list||[]).find(w => !w.fromId && w.fromName === vName && w.date === date);
-            if(hit) text = hit.text;
-          }
-        }
+        const hit = (all.list||[]).find(w => w.date === date);
+        if(hit) text = hit.text;
       }
     }catch(e){}
   }else{
@@ -937,9 +958,10 @@ function renderPublicCalendar(data){
 async function renderPublic(){
   hide('auth'); hide('app'); show('publicView');
   isPublicMode = true;
-  const vName = LS.get(VISITOR_KEY, '');
+  const savedVName = LS.get(VISITOR_KEY, '');
+  const vName = !me ? savedVName : '';
   try{
-    const data = await API.publicWishes(publicToken, publicCur.getFullYear(), publicCur.getMonth()+1);
+    const data = await API.publicWishes(publicToken, publicCur.getFullYear(), publicCur.getMonth()+1, vName);
     if(!data){
       $('publicView').innerHTML = `
         <div class="empty2">链接无效或已失效</div>
