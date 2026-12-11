@@ -122,6 +122,104 @@ async function handle(context) {
       { headers:{ 'Set-Cookie':`token=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=2592000` } });
   }
 
+  // ---- 主人信息（免登录） ----
+  if (p.startsWith('/user/')) {
+    const code = decodeURIComponent(p.split('/')[2] || '');
+    const u = await env.DB.prepare('select id,nickname,username from users where invite_code=? or username=?').bind(code.toUpperCase(), code).first();
+    if (!u) return err(404, '链接无效');
+    const c = await env.DB.prepare('select count(*) as n from wishes where to_id=?').bind(u.id).first();
+    return json({ id:u.id, nickname:u.nickname, username:u.username, wishCount:(c && c.n) || 0 });
+  }
+
+  // ---- 公开页日历（免登录，好友可以写给主人） ----
+  if (p.startsWith('/public/')) {
+    const code = decodeURIComponent(p.split('/')[2] || '');
+    const u = await env.DB.prepare('select id,nickname,username from users where invite_code=? or username=?').bind(code.toUpperCase(), code).first();
+    if (!u) return err(404, '链接无效');
+
+    // POST —— 访客/好友写祝福给主人
+    if (req.method === 'POST') {
+      const { date, text, visitorName } = body;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !(text || '').trim()) return err(400, '参数不对');
+      const trimmedText = text.trim();
+
+      let fromId = null, fromName = null;
+      if (user) {
+        fromId = user.id;
+      } else {
+        const name = (visitorName || '').trim();
+        if (!name) return err(400, '请填写你的昵称');
+        fromName = name.slice(0, 20);
+      }
+
+      if (user) {
+        await env.DB.prepare('insert into wishes (from_id,to_id,from_name,date,text,wish_type) values (?,?,?,?,?,?) on conflict(from_id,to_id,date) do update set text=excluded.text, created_at=unixepoch()')
+          .bind(fromId, u.id, null, date, trimmedText, 'bless').run();
+      } else {
+        const ex = await env.DB.prepare('select id from wishes where from_name=? and to_id=? and date=?').bind(fromName, u.id, date).first();
+        if (ex) {
+          await env.DB.prepare('update wishes set text=?, created_at=unixepoch() where id=?').bind(trimmedText, ex.id).run();
+        } else {
+          await env.DB.prepare('insert into wishes (from_id,to_id,from_name,date,text,wish_type) values (?,?,?,?,?,?)')
+            .bind(null, u.id, fromName, date, trimmedText, 'bless').run();
+        }
+      }
+      return json({ ok: true });
+    }
+
+    // GET —— 返回主人的资料 + 我的祝福列表（隔离：每人只看到自己写给主人的）
+    if (req.method === 'GET') {
+      const y = parseInt(url.searchParams.get('year') || '0', 10);
+      const m = parseInt(url.searchParams.get('month') || '0', 10);
+      const pre = y && m >= 1 && m <= 12
+        ? `${y}-${String(m).padStart(2,'0')}%`
+        : null;
+
+      let sql, params;
+      if (user) {
+        sql = pre
+          ? 'select id,date,text,from_id,from_name,wish_type from wishes where to_id=? and from_id=? and date like ? order by date'
+          : 'select id,date,text,from_id,from_name,wish_type from wishes where to_id=? and from_id=? order by date';
+        params = pre ? [u.id, user.id, pre] : [u.id, user.id];
+      } else {
+        const visitorName = (url.searchParams.get('visitorName') || '').trim();
+        if (!visitorName) {
+          return json({ owner: u.nickname || u.username, username: u.username, list: [] });
+        }
+        sql = pre
+          ? 'select id,date,text,from_id,from_name,wish_type from wishes where to_id=? and from_name=? and date like ? order by date'
+          : 'select id,date,text,from_id,from_name,wish_type from wishes where to_id=? and from_name=? order by date';
+        params = pre ? [u.id, visitorName, pre] : [u.id, visitorName];
+      }
+
+      const r = await env.DB.prepare(sql).bind(...params).all();
+
+      const names = {};
+      const results = [];
+      for (const w of (r.results || [])) {
+        let fromName = w.from_name || null;
+        if (!fromName && w.from_id != null) {
+          if (!names[w.from_id]) {
+            names[w.from_id] = (await env.DB.prepare('select nickname from users where id=?').bind(w.from_id).first())?.nickname || null;
+          }
+          fromName = names[w.from_id];
+        }
+        results.push({
+          id: w.id,
+          date: w.date,
+          text: w.text,
+          fromId: w.from_id,
+          fromName: fromName || '匿名',
+          type: w.wish_type,
+        });
+      }
+
+      return json({ owner: u.nickname || u.username, username: u.username, list: results });
+    }
+
+    return err(405, 'method not allowed');
+  }
+
   if (!user) return err(401, '未登录');
 
   // ---- 我写的 + 收到的（日历用） ----
@@ -171,111 +269,6 @@ async function handle(context) {
       id:x.id, date:x.date, text:x.text, type:x.wish_type,
       fromName: x.from_name || x.nickname || '匿名',
     })));
-  }
-
-  // ---- 主人信息（免登录） ----
-  if (p.startsWith('/user/')) {
-    const code = decodeURIComponent(p.split('/')[2] || '');
-    const u = await env.DB.prepare('select id,nickname,username from users where invite_code=? or username=?').bind(code.toUpperCase(), code).first();
-    if (!u) return err(404, '链接无效');
-    const c = await env.DB.prepare('select count(*) as n from wishes where to_id=?').bind(u.id).first();
-    return json({ id:u.id, nickname:u.nickname, username:u.username, wishCount:(c && c.n) || 0 });
-  }
-
-  // ---- 公开页日历（免登录，好友可以写给主人） ----
-  if (p.startsWith('/public/')) {
-    const code = decodeURIComponent(p.split('/')[2] || '');
-    const u = await env.DB.prepare('select id,nickname,username from users where invite_code=? or username=?').bind(code.toUpperCase(), code).first();
-    if (!u) return err(404, '链接无效');
-
-    // POST —— 访客/好友写祝福给主人
-    if (req.method === 'POST') {
-      const { date, text, visitorName } = body;
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !(text || '').trim()) return err(400, '参数不对');
-      const trimmedText = text.trim();
-
-      // 登录用户：from_id = 用户 id，from_name = null
-      // 访客：from_id = null，from_name = 访客填的昵称
-      let fromId = null, fromName = null;
-      if (user) {
-        fromId = user.id;
-      } else {
-        const name = (visitorName || '').trim();
-        if (!name) return err(400, '请填写你的昵称');
-        fromName = name.slice(0, 20);
-      }
-
-      // 同一天可以覆盖自己的祝福（访客按 from_name+to_id+date 去重，登录用户按 from_id+to_id+date）
-      if (user) {
-        await env.DB.prepare('insert into wishes (from_id,to_id,from_name,date,text,wish_type) values (?,?,?,?,?,?) on conflict(from_id,to_id,date) do update set text=excluded.text, created_at=unixepoch()')
-          .bind(fromId, u.id, null, date, trimmedText, 'bless').run();
-      } else {
-        // 访客无法 on conflict 去重，先查一下有没有同日同昵称的祝福
-        const ex = await env.DB.prepare('select id from wishes where from_name=? and to_id=? and date=?').bind(fromName, u.id, date).first();
-        if (ex) {
-          await env.DB.prepare('update wishes set text=?, created_at=unixepoch() where id=?').bind(trimmedText, ex.id).run();
-        } else {
-          await env.DB.prepare('insert into wishes (from_id,to_id,from_name,date,text,wish_type) values (?,?,?,?,?,?)')
-            .bind(null, u.id, fromName, date, trimmedText, 'bless').run();
-        }
-      }
-      return json({ ok: true });
-    }
-
-    // GET —— 返回主人的资料 + 我的祝福列表（隔离：每人只看到自己写给主人的）
-    if (req.method === 'GET') {
-      const y = parseInt(url.searchParams.get('year') || '0', 10);
-      const m = parseInt(url.searchParams.get('month') || '0', 10);
-      const pre = y && m >= 1 && m <= 12
-        ? `${y}-${String(m).padStart(2,'0')}%`
-        : null;
-
-      // 隔离：只查"我"写给主人的祝福
-      let sql, params;
-      if (user) {
-        // 登录用户按 from_id 查
-        sql = pre
-          ? 'select id,date,text,from_id,from_name,wish_type from wishes where to_id=? and from_id=? and date like ? order by date'
-          : 'select id,date,text,from_id,from_name,wish_type from wishes where to_id=? and from_id=? order by date';
-        params = pre ? [u.id, user.id, pre] : [u.id, user.id];
-      } else {
-        // 访客按 from_name 查（前端从 searchParams 传 visitorName）
-        const visitorName = (url.searchParams.get('visitorName') || '').trim();
-        if (!visitorName) {
-          return json({ owner: u.nickname || u.username, username: u.username, list: [] });
-        }
-        sql = pre
-          ? 'select id,date,text,from_id,from_name,wish_type from wishes where to_id=? and from_name=? and date like ? order by date'
-          : 'select id,date,text,from_id,from_name,wish_type from wishes where to_id=? and from_name=? order by date';
-        params = pre ? [u.id, visitorName, pre] : [u.id, visitorName];
-      }
-
-      const r = await env.DB.prepare(sql).bind(...params).all();
-
-      const names = {};
-      const results = [];
-      for (const w of (r.results || [])) {
-        let fromName = w.from_name || null;
-        if (!fromName && w.from_id != null) {
-          if (!names[w.from_id]) {
-            names[w.from_id] = (await env.DB.prepare('select nickname from users where id=?').bind(w.from_id).first())?.nickname || null;
-          }
-          fromName = names[w.from_id];
-        }
-        results.push({
-          id: w.id,
-          date: w.date,
-          text: w.text,
-          fromId: w.from_id,
-          fromName: fromName || '匿名',
-          type: w.wish_type,
-        });
-      }
-
-      return json({ owner: u.nickname || u.username, username: u.username, list: results });
-    }
-
-    return err(405, 'method not allowed');
   }
 
   // ---- 好友 / 搜索 ----
