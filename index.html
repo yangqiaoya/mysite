@@ -36,6 +36,7 @@
   .msg.err{color:var(--red)} .msg.ok{color:#4ade80}
   .demo{margin-top:16px;padding:10px;border:1px dashed var(--line);border-radius:8px;
         font-size:12px;color:var(--sub);line-height:1.7}
+  .badge{font-size:12px;color:var(--sub);padding:5px 8px;border:1px solid var(--line);border-radius:7px}
 
   /* ===== 顶栏 ===== */
   .top{display:flex;justify-content:space-between;align-items:center;
@@ -75,7 +76,7 @@
   .wcard{border:1px solid var(--line);border-radius:11px;padding:14px;background:#11151b}
   .wcard .d{font-size:12px;color:var(--gold);margin-bottom:6px}
   .wcard .t{font-size:14px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
-  .wcard .acts{display:flex;gap:6px;margin-top:12px}
+  .wcard .acts{display:flex;gap:6px;margin-top:12px;align-items:center;flex-wrap:wrap}
   .wcard button{width:auto;margin:0;padding:5px 10px;font-size:12px}
   .empty2{color:var(--sub);font-size:13px;text-align:center;padding:40px 10px;line-height:1.8}
 
@@ -124,9 +125,8 @@
     <div class="switch"><span id="switchText">没有账号？</span><a id="switchLink">去注册</a></div>
 
     <div class="demo">
-      <b>演示模式</b>（后端没接时存浏览器本地）<br>
-      预置账号：<b>maomao / 123456</b>、<b>xiaoming / 123456</b><br>
-      注册后进入日历，可写祝福并生成分享链接
+      数据存在云端数据库，换设备、清缓存都不会丢。<br>
+      注册后进入日历，可写祝福并生成分享链接给好友。
     </div>
   </div>
 
@@ -201,12 +201,72 @@
 /* ============================================================
    配置
    ============================================================ */
-const USE_MOCK = false;                       // 后端做好后改 false
-const API_BASE = location.origin + '/api';
+const USE_MOCK  = false;                                   // 后端已接通，保持 false
+const API_BASE  = (window.__API_BASE__ || location.origin + '/api').replace(/\/$/, '');
 const SHARE_BASE = location.origin + location.pathname;   // 分享链接前缀
+const TOKEN_KEY = 'wd_token';
+const ME_KEY    = 'wd_me';
 
 /* ============================================================
-   假数据层（localStorage 持久化，关掉标签页不丢）
+   通用工具：安全解析 / 取字段名 / 取 token
+   —— 这三个函数是修复 Cannot read properties of undefined 的关键
+   ============================================================ */
+async function safeJson(r){
+  const text = await r.text().catch(function(){ return ''; });
+  let data = {};
+  try { data = text ? JSON.parse(text) : {}; }
+  catch (e) { data = { _raw: String(text).slice(0, 200) }; }
+
+  if (!r.ok) {
+    const htmlTip = (data._raw && /<!doctype|<html/i.test(data._raw))
+      ? '接口返回了网页而不是 JSON（/api 路由可能不存在）' : '';
+    const msg = (data && (data.error || data.message || data.msg))
+             || htmlTip
+             || ('请求失败 HTTP ' + r.status);
+    const err = new Error(msg);
+    err.status = r.status;
+    err.data = data;
+    throw err;
+  }
+  return data;
+}
+
+function pickErr(data, fallback){
+  if (data && typeof data === 'object') {
+    return data.error || data.message || data.msg || fallback;
+  }
+  return fallback;
+}
+
+function pickToken(data){
+  if (!data || typeof data !== 'object') return null;
+  if (typeof data.token === 'string') return data.token;
+  if (data.data && typeof data.data.token === 'string') return data.data.token;
+  if (data.user && typeof data.user.token === 'string') return data.user.token;
+  return null;
+}
+
+function pickUser(data, fallbackName){
+  if (data && typeof data === 'object') {
+    if (data.user && typeof data.user === 'object') return data.user;
+    if (typeof data.username === 'string') {
+      return { id: data.id, username: data.username, nickname: data.nickname || data.username };
+    }
+  }
+  return { username: fallbackName, nickname: fallbackName };
+}
+
+function authHeaders(){
+  const t = localStorage.getItem(TOKEN_KEY);
+  return t ? { 'Authorization': 'Bearer ' + t } : {};
+}
+
+function withHeaders(extra){
+  return Object.assign({ 'Content-Type': 'application/json' }, authHeaders(), extra || {});
+}
+
+/* ============================================================
+   假数据层（仅 USE_MOCK=true 时使用；保留不删，便于断网调试）
    ============================================================ */
 const LS = {
   get(k, d){ try{ return JSON.parse(localStorage.getItem('wd_'+k)) ?? d; }catch(e){ return d; } },
@@ -217,8 +277,8 @@ const DB = {
     { id:1, username:'maomao',  password:'123456', nickname:'猫猫' },
     { id:2, username:'xiaoming',password:'123456', nickname:'小明' },
   ]),
-  wishes: LS.get('wishes', []),        // { id, ownerId, ownerName, date:'2026-12-25', text, updatedAt }
-  friends:LS.get('friends', []),       // { userId, friendId }
+  wishes: LS.get('wishes', []),
+  friends:LS.get('friends', []),
   msgs:   LS.get('msgs', []),
   token:  null
 };
@@ -244,7 +304,6 @@ const MockAPI = {
     if(!u || u.password !== password) throw new Error('账号或密码不对');
     return { user:{ id:u.id, username:u.username, nickname:u.nickname } };
   },
-  /* ---- 祝福 ---- */
   async myWishes(){ await delay();
     const me = me0(); if(!me) return [];
     return DB.wishes.filter(w => w.ownerId === me.id).sort((a,b)=>a.date.localeCompare(b.date)); },
@@ -256,7 +315,6 @@ const MockAPI = {
     save(); return { ok:true }; },
   async delWish(id){ await delay();
     DB.wishes = DB.wishes.filter(w => w.id !== id); save(); return { ok:true }; },
-  /* ---- 日历（含好友的，只读） ---- */
   async calendar(year, month){
     await delay(); const me = me0(); if(!me) return { mine:{}, friends:[] };
     const ids = [me.id, ...DB.friends.filter(f=>f.userId===me.id).map(f=>f.friendId)];
@@ -268,13 +326,13 @@ const MockAPI = {
                ownerName:(DB.users.find(u=>u.id===w.ownerId)||{}).nickname || '好友' }))
     };
   },
-  /* ---- 公开分享页：凭 token 只读 ---- */
-  async publicWishes(token){ await delay();
+  async publicWishes(token){
+    await delay();
     const owner = DB.users.find(u => u.username === token) || DB.users.find(u => String(u.id) === token);
     if(!owner) return null;
     return { owner: owner.nickname || owner.username,
-             list: DB.wishes.filter(w=>w.ownerId===owner.id).sort((a,b)=>a.date.localeCompare(b.date)) }; },
-  /* ---- 好友 ---- */
+             list: DB.wishes.filter(w=>w.ownerId===owner.id).sort((a,b)=>a.date.localeCompare(b.date)) };
+  },
   async friends(){ await delay(); const me = me0(); if(!me) return [];
     return DB.friends.filter(f=>f.userId===me.id)
       .map(f => DB.users.find(u=>u.id===f.friendId)).filter(Boolean)
@@ -289,40 +347,66 @@ const MockAPI = {
 };
 
 /* ============================================================
-   真接口层（后端做好后启用）
+   真接口层（全部经 safeJson 保护，任何异常返回都不会崩）
    ============================================================ */
 const RealAPI = {
   async register(username, password, nickname){
-    const r = await fetch(API_BASE+'/register',{method:'POST',credentials:'include',
-      headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password,nickname})});
-    if(!r.ok) throw new Error((await r.json()).error || '注册失败'); return r.json(); },
+    const r = await fetch(API_BASE+'/register', { method:'POST', credentials:'include',
+      headers: withHeaders(), body: JSON.stringify({ username, password, nickname }) });
+    const data = await safeJson(r);
+    if(!data.user && !data.token && !data.ok) throw new Error(pickErr(data, '注册失败'));
+    return data;
+  },
   async login(username, password){
-    const r = await fetch(API_BASE+'/login',{method:'POST',credentials:'include',
-      headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});
-    if(!r.ok) throw new Error((await r.json()).error || '登录失败'); return r.json(); },
-  async myWishes(){ const r = await fetch(API_BASE+'/wishes',{credentials:'include'});
-    if(!r.ok) throw new Error('加载失败'); return r.json(); },
+    const r = await fetch(API_BASE+'/login', { method:'POST', credentials:'include',
+      headers: withHeaders(), body: JSON.stringify({ username, password }) });
+    const data = await safeJson(r);
+    if(!data.user && !data.token) throw new Error(pickErr(data, '登录失败'));
+    return data;
+  },
+  async myWishes(){
+    const r = await fetch(API_BASE+'/wishes', { credentials:'include', headers: authHeaders() });
+    const data = await safeJson(r);
+    return Array.isArray(data) ? data : (data.list || data.wishes || []);
+  },
   async saveWish(date, text){
-    const r = await fetch(API_BASE+'/wishes',{method:'POST',credentials:'include',
-      headers:{'Content-Type':'application/json'},body:JSON.stringify({date,text})});
-    if(!r.ok) throw new Error('保存失败'); return r.json(); },
+    const r = await fetch(API_BASE+'/wishes', { method:'POST', credentials:'include',
+      headers: withHeaders(), body: JSON.stringify({ date, text }) });
+    return safeJson(r);
+  },
   async delWish(id){
-    const r = await fetch(API_BASE+'/wishes/'+id,{method:'DELETE',credentials:'include'});
-    if(!r.ok) throw new Error('删除失败'); return r.json(); },
+    const r = await fetch(API_BASE+'/wishes/'+encodeURIComponent(id),
+      { method:'DELETE', credentials:'include', headers: authHeaders() });
+    return safeJson(r);
+  },
   async calendar(year, month){
-    const r = await fetch(API_BASE+'/calendar?year='+year+'&month='+(month+1),{credentials:'include'});
-    if(!r.ok) throw new Error('加载失败'); return r.json(); },
+    const r = await fetch(API_BASE+'/calendar?year='+year+'&month='+(month+1),
+      { credentials:'include', headers: authHeaders() });
+    const data = await safeJson(r);
+    return { mine: (data && data.mine) || {}, friends: (data && data.friends) || [] };
+  },
   async publicWishes(token){
     const r = await fetch(API_BASE+'/public/'+encodeURIComponent(token));
-    if(!r.ok) throw new Error('链接无效或已失效'); return r.json(); },
-  async friends(){ const r = await fetch(API_BASE+'/friends',{credentials:'include'});
-    if(!r.ok) throw new Error('加载好友失败'); return r.json(); },
-  async search(kw){ const r = await fetch(API_BASE+'/users/search?kw='+encodeURIComponent(kw),{credentials:'include'});
-    if(!r.ok) throw new Error('搜索失败'); return r.json(); },
+    const data = await safeJson(r);
+    if(!data || (!data.list && !data.owner)) return null;
+    return { owner: data.owner || '', list: data.list || [] };
+  },
+  async friends(){
+    const r = await fetch(API_BASE+'/friends', { credentials:'include', headers: authHeaders() });
+    const data = await safeJson(r);
+    return Array.isArray(data) ? data : (data.list || []);
+  },
+  async search(kw){
+    const r = await fetch(API_BASE+'/users/search?kw='+encodeURIComponent(kw),
+      { credentials:'include', headers: authHeaders() });
+    const data = await safeJson(r);
+    return Array.isArray(data) ? data : (data.list || []);
+  },
   async addFriend(peerId){
-    const r = await fetch(API_BASE+'/friends',{method:'POST',credentials:'include',
-      headers:{'Content-Type':'application/json'},body:JSON.stringify({peerId})});
-    if(!r.ok) throw new Error('添加失败'); return r.json(); }
+    const r = await fetch(API_BASE+'/friends', { method:'POST', credentials:'include',
+      headers: withHeaders(), body: JSON.stringify({ peerId }) });
+    return safeJson(r);
+  }
 };
 
 const API = USE_MOCK ? MockAPI : RealAPI;
@@ -362,16 +446,24 @@ $('btnSubmit').onclick = async () => {
   if(password.length < 6) return setMsg('密码至少 6 位','err');
   $('btnSubmit').disabled = true;
   try{
-    let user;
     if(mode==='register'){
-      if(password !== confirm) return setMsg('两次密码不一致','err');
-      ({ user } = await API.register(username, password, nickname));
+      if(password !== confirm){ $('btnSubmit').disabled = false; return setMsg('两次密码不一致','err'); }
+      const data = await API.register(username, password, nickname);
+      const token = pickToken(data);
+      if(token) localStorage.setItem(TOKEN_KEY, token);
+      me = pickUser(data, nickname || username);
     }else{
-      ({ user } = await API.login(username, password));
+      const data = await API.login(username, password);
+      const token = pickToken(data);
+      if(token) localStorage.setItem(TOKEN_KEY, token);
+      me = pickUser(data, username);
     }
-    me = user; localStorage.setItem('wd_me', JSON.stringify(me));
+    if(!me || !me.username) me = { username, nickname: username };
+    LS.set('me', me);
     enterApp();
-  }catch(e){ setMsg(e.message,'err'); }
+  }catch(e){
+    setMsg((e && e.message) ? e.message : '网络异常，请重试','err');
+  }
   $('btnSubmit').disabled = false;
 };
 $('password').addEventListener('keydown', e => { if(e.key==='Enter') $('btnSubmit').click(); });
@@ -406,7 +498,8 @@ async function renderCalendar(){
   $('wdRow').innerHTML = WEEK.map(w => `<div class="wd">${w}</div>`).join('');
 
   let data = { mine:{}, friends:[] };
-  try{ data = await API.calendar(y, m); }catch(e){}
+  try{ data = await API.calendar(y, m); }
+  catch(e){ data = { mine:{}, friends:[], _err: e.message }; }
 
   const first = new Date(y, m, 1).getDay();
   const days  = new Date(y, m+1, 0).getDate();
@@ -418,7 +511,7 @@ async function renderCalendar(){
   for(let i=0;i<first;i++) html += '<div class="day blank"></div>';
   for(let d=1; d<=days; d++){
     const ds = y+'-'+pad(m+1)+'-'+pad(d);
-    const has = data.mine[ds];
+    const has = data.mine && data.mine[ds];
     const fn  = fmap[ds] && fmap[ds].length;
     html += `<div class="day ${has?'has':''} ${ds===today?'today':''}" data-date="${ds}">
       <span class="n">${d}</span>
@@ -428,6 +521,13 @@ async function renderCalendar(){
     </div>`;
   }
   $('calGrid').innerHTML = html;
+  if(data._err){
+    const tip = document.createElement('div');
+    tip.className = 'empty2';
+    tip.textContent = '日历加载失败：' + data._err;
+    $('calGrid').after(tip);
+    setTimeout(() => { if(tip.parentNode) tip.parentNode.removeChild(tip); }, 3000);
+  }
   $('calGrid').querySelectorAll('.day:not(.blank)').forEach(el => el.onclick = () => openModal(el.dataset.date));
 }
 $('prevM').onclick = async ()=>{ cur.setMonth(cur.getMonth()-1); await renderCalendar(); };
@@ -447,7 +547,7 @@ async function openModal(date){
   $('btnShare').style.display = 'none';
   $('linkBox').style.display  = 'none';
   let text = '';
-  try{ const l = await API.myWishes(); const hit = l.find(w=>w.date===date); if(hit) text = hit.text; }catch(e){}
+  try{ const l = await API.myWishes(); const hit = (l||[]).find(w=>w.date===date); if(hit) text = hit.text; }catch(e){}
   $('wishText').value = text;
   show('mask');
 }
@@ -458,17 +558,21 @@ $('mask').onclick = e => { if(e.target === $('mask')) closeModal(); };
 $('btnSave').onclick = async () => {
   const text = $('wishText').value.trim();
   if(!text) { $('wishMsg').textContent = '写点什么再保存吧'; $('wishMsg').className='msg err'; return; }
+  if(!editingDate) { $('wishMsg').textContent = '请先选择一个日期'; $('wishMsg').className='msg err'; return; }
   $('btnSave').disabled = true;
   try{
     await API.saveWish(editingDate, text);
     $('wishMsg').textContent = '已保存'; $('wishMsg').className='msg ok';
     $('btnShare').style.display = 'block';
     $('linkBox').style.display  = 'block';
+    const url = SHARE_BASE + '?w=' + encodeURIComponent(me.username);
     $('linkBox').innerHTML = `分享链接（发给好友，好友打开只能看不能改）：<br>
-      <a href="${esc(SHARE_BASE+'?w='+encodeURIComponent(me.username))}" target="_blank"
-         style="color:var(--pri)">${esc(SHARE_BASE+'?w='+encodeURIComponent(me.username))}</a>`;
+      <a href="${esc(url)}" target="_blank" style="color:var(--pri)">${esc(url)}</a>`;
     await renderCalendar(); await renderMine();
-  }catch(e){ $('wishMsg').textContent = e.message; $('wishMsg').className='msg err'; }
+  }catch(e){
+    $('wishMsg').textContent = (e && e.message) ? e.message : '保存失败';
+    $('wishMsg').className = 'msg err';
+  }
   $('btnSave').disabled = false;
 };
 
@@ -501,11 +605,16 @@ async function renderMine(){
       };
       const b2 = document.createElement('button');
       b2.textContent = '删除'; b2.className = 'ghost';
-      b2.onclick = async () => { if(confirm('删掉这条祝福？')){ await API.delWish(w.id); await renderMine(); await renderCalendar(); } };
+      b2.onclick = async () => {
+        if(confirm('删掉这条祝福？')){
+          try{ await API.delWish(w.id); }catch(e){ alert(e.message); return; }
+          await renderMine(); await renderCalendar();
+        }
+      };
       acts.appendChild(b1); acts.appendChild(b2); d.appendChild(acts);
       box.appendChild(d);
     });
-  }catch(e){ box.innerHTML = '<div class="empty2">加载失败</div>'; }
+  }catch(e){ box.innerHTML = '<div class="empty2">加载失败：' + esc(e.message) + '</div>'; }
 }
 
 /* -------------------- 好友 -------------------- */
@@ -530,7 +639,7 @@ async function renderFriends(){
       };
       acts.appendChild(b); d.appendChild(acts); box.appendChild(d);
     });
-  }catch(e){ box.innerHTML = '<div class="empty2">加载失败</div>'; }
+  }catch(e){ box.innerHTML = '<div class="empty2">加载失败：' + esc(e.message) + '</div>'; }
 }
 $('btnSearch').onclick = async () => {
   const kw = $('kw').value.trim(), box = $('searchResult');
@@ -550,20 +659,22 @@ $('btnSearch').onclick = async () => {
         acts.appendChild(s);
       }else{
         const b = document.createElement('button'); b.textContent='加好友';
-        b.onclick = async () => { b.disabled=true; b.textContent='添加中…';
+        b.onclick = async () => {
+          b.disabled=true; b.textContent='添加中…';
           try{ await API.addFriend(u.id); await renderFriends(); await $('btnSearch').click(); }
-          catch(e){ b.disabled=false; b.textContent='加好友'; alert(e.message); } };
+          catch(e){ b.disabled=false; b.textContent='加好友'; alert(e.message); }
+        };
         acts.appendChild(b);
       }
       d.appendChild(acts); box.appendChild(d);
     });
-  }catch(e){ box.innerHTML = '<div class="empty2">搜索失败</div>'; }
+  }catch(e){ box.innerHTML = '<div class="empty2">搜索失败：' + esc(e.message) + '</div>'; }
 };
 $('kw').addEventListener('keydown', e => { if(e.key==='Enter') $('btnSearch').click(); });
 
 /* -------------------- 退出 -------------------- */
 $('btnLogout').onclick = () => {
-  localStorage.removeItem('wd_me'); me = null;
+  localStorage.removeItem(ME_KEY); localStorage.removeItem(TOKEN_KEY); me = null;
   hide('app'); hide('publicView'); show('auth');
   $('password').value=''; $('confirm').value=''; setMode('login');
 };
@@ -574,15 +685,15 @@ async function renderPublic(token){
   $('publicView').innerHTML = '<div class="empty2">加载中…</div>';
   try{
     const data = await API.publicWishes(token);
-    if(!data || !data.list.length){
+    if(!data || !data.list || !data.list.length){
       $('publicView').innerHTML = `
-        <div class="empty2">${data ? esc(data.owner)+' 还没有写过祝福' : '链接无效或已失效'}</div>
+        <div class="empty2">${data && data.owner ? esc(data.owner)+' 还没有写过祝福' : '链接无效或已失效'}</div>
         <div style="text-align:center"><button class="ghost" style="width:auto;padding:8px 18px"
           onclick="location.href=location.pathname">← 回到首页</button></div>`;
       return;
     }
     $('publicView').innerHTML =
-      `<h1 style="margin-bottom:4px">${esc(data.owner)} 的祝福</h1>
+      `<h1 style="margin-bottom:4px">${esc(data.owner || '好友')} 的祝福</h1>
        <div class="tip">共 ${data.list.length} 条 · 只读，不能修改</div>
        ${data.list.map(w => `<div class="wish">
           <div class="d">📅 ${esc(w.date)}</div>
