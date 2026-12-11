@@ -212,6 +212,7 @@ async function handle(context) {
   return err(404, 'not found');
 }
 
+
 export async function onRequest(context) {
   try {
     return await handle(context);
